@@ -79,6 +79,8 @@ test("三套主题直接生成单页 PDF 并保存到所选文件，无打印调
     const bytes = Buffer.from(state.saved, "base64"),
       pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
+    // 匿名模板无照片，字体压缩后的导出应远小于完整字体版本。
+    expect(bytes.length).toBeLessThan(1024 * 1024);
     expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28, 1);
     writeFileSync(`artifacts/direct-${key}.pdf`, bytes);
   }

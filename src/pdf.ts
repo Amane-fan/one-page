@@ -1,5 +1,6 @@
 import { PDFDocument, PDFName, PDFString, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
+import { compactPdfFont } from "./pdf-font";
 
 const PT = 72 / 96;
 const WIDTH = (210 * 72) / 25.4,
@@ -43,10 +44,16 @@ export async function createResumePdf(
       : "NotoSansSC";
     const [regular, bold] = await Promise.all(
       ["Regular", "Bold"].map(async (weight) =>
-        pdf.embedFont(await loadFont(`${family}-${weight}`), {
-          subset: false,
-          features: { tnum: false, liga: false },
-        }),
+        pdf.embedFont(
+          compactPdfFont(
+            await loadFont(`${family}-${weight}`),
+            clone.textContent || "",
+          ),
+          {
+            subset: false,
+            features: { tnum: false, liga: false },
+          },
+        ),
       ),
     );
     const page = pdf.addPage([WIDTH, HEIGHT]);
