@@ -79,7 +79,10 @@ test("加粗 JSON 往返、HTML 文字转义和直接 PDF 粗体导出", async (
   await page.getByRole("button", { name: "导出 JSON" }).click();
   const file = await download;
   const data = JSON.parse(readFileSync((await file.path())!, "utf8"));
-  expect(data.sections[0].items[0]).toBe("普通文字 **加粗示例** 后续说明");
+  expect(
+    data.sections.find((section: { id: string }) => section.id === "skills")
+      .items[0],
+  ).toBe("普通文字 **加粗示例** 后续说明");
   await page
     .getByRole("textbox", { name: "内容 1", exact: true })
     .fill("临时内容");

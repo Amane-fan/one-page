@@ -1,4 +1,5 @@
 import { Field } from "./Field";
+import { DragHandle, useDragSort } from "./DragSort";
 import { choosePdfDestination, savePdf } from "./save";
 import {
   useCallback,
@@ -6,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   defaultDocument,
@@ -34,12 +36,14 @@ function OrderButtons({
   onMove,
   onDelete,
   label,
+  dragHandle,
 }: {
   index: number;
   count: number;
   onMove: (d: number) => void;
   onDelete: () => void;
   label: string;
+  dragHandle?: ReactNode;
 }) {
   return (
     <div className="order-buttons">
@@ -60,6 +64,7 @@ function OrderButtons({
       <button className="delete" aria-label={`删除${label}`} onClick={onDelete}>
         删除
       </button>
+      {dragHandle}
     </div>
   );
 }
@@ -72,10 +77,16 @@ function TextItems({
   onChange: (v: string[]) => void;
   label: string;
 }) {
+  const sort = useDragSort(items, onChange);
   return (
     <div className="text-items">
       {items.map((item, i) => (
-        <div className="text-item" key={i}>
+        <div
+          className="text-item"
+          key={i}
+          data-drag-preview
+          {...sort.itemProps(i)}
+        >
           <Field
             label={`${label} ${i + 1}`}
             value={item}
@@ -90,6 +101,9 @@ function TextItems({
             label={`${label} ${i + 1}`}
             onMove={(d) => onChange(move(items, i, d))}
             onDelete={() => onChange(items.filter((_, j) => j !== i))}
+            dragHandle={
+              items.length > 1 && <DragHandle {...sort.handleProps(i)} />
+            }
           />
         </div>
       ))}
@@ -147,6 +161,65 @@ function EntryEditor({
     </div>
   );
 }
+function ExperienceItems({
+  entries,
+  onChange,
+}: {
+  entries: Entry[];
+  onChange: (entries: Entry[]) => void;
+}) {
+  const sort = useDragSort(entries, onChange);
+  return (
+    <>
+      {entries.map((entry, i) => (
+        <div className="entry-box" key={entry.id} {...sort.itemProps(i)}>
+          <div className="entry-box-heading" data-drag-preview>
+            <span>经历 {i + 1}</span>
+            <OrderButtons
+              index={i}
+              count={entries.length}
+              label={`经历 ${i + 1}`}
+              onMove={(delta) => onChange(move(entries, i, delta))}
+              onDelete={() =>
+                onChange(entries.filter((item) => item.id !== entry.id))
+              }
+              dragHandle={
+                entries.length > 1 && <DragHandle {...sort.handleProps(i)} />
+              }
+            />
+          </div>
+          <EntryEditor
+            entry={entry}
+            onChange={(value) =>
+              onChange(
+                entries.map((item) => (item.id === value.id ? value : item)),
+              )
+            }
+          />
+        </div>
+      ))}
+      <button
+        className="add-button"
+        onClick={() =>
+          onChange([
+            ...entries,
+            {
+              id: uid(),
+              title: "",
+              role: "",
+              date: "",
+              stack: "",
+              description: "",
+              bullets: [],
+            },
+          ])
+        }
+      >
+        ＋ 添加经历
+      </button>
+    </>
+  );
+}
 const spacingValues = { compact: 0.45, balanced: 0.78, relaxed: 1 };
 
 export default function App() {
@@ -183,6 +256,9 @@ export default function App() {
       ...doc,
       sections: doc.sections.map((s) => (s.id === section.id ? section : s)),
     });
+  const sectionSort = useDragSort(doc.sections, (sections) =>
+    change({ ...latest.current, sections }),
+  );
   const undo = () => {
     if (past.length) {
       setFuture((f) => [doc, ...f]);
@@ -482,7 +558,8 @@ export default function App() {
               <>
                 <details className="editor-section" open>
                   <summary>
-                    个人信息<span>姓名与联系方式</span>
+                    个人信息
+                    <span className="section-count">姓名与联系方式</span>
                   </summary>
                   <div className="section-fields">
                     <Field
@@ -527,16 +604,23 @@ export default function App() {
                   </div>
                 </details>
                 {doc.sections.map((s, i) => (
-                  <details className="editor-section" key={s.id}>
-                    <summary>
+                  <details
+                    className="editor-section"
+                    key={s.id}
+                    {...sectionSort.itemProps(i)}
+                  >
+                    <summary data-drag-preview>
                       {s.title || "未命名模块"}
-                      <span>
+                      <span className="section-count">
                         {s.visible
                           ? s.kind === "list"
                             ? `${s.items.length} 条内容`
                             : `${s.entries.length} 段经历`
                           : "已隐藏"}
                       </span>
+                      {doc.sections.length > 1 && (
+                        <DragHandle {...sectionSort.handleProps(i)} />
+                      )}
                     </summary>
                     <div className="section-fields">
                       <div className="section-tools">
@@ -582,67 +666,12 @@ export default function App() {
                           onChange={(v) => updateSection({ ...s, items: v })}
                         />
                       ) : (
-                        <>
-                          {s.entries.map((e, j) => (
-                            <div className="entry-box" key={e.id}>
-                              <div className="entry-box-heading">
-                                <span>经历 {j + 1}</span>
-                                <OrderButtons
-                                  index={j}
-                                  count={s.entries.length}
-                                  label={`经历 ${j + 1}`}
-                                  onMove={(d) =>
-                                    updateSection({
-                                      ...s,
-                                      entries: move(s.entries, j, d),
-                                    })
-                                  }
-                                  onDelete={() =>
-                                    updateSection({
-                                      ...s,
-                                      entries: s.entries.filter(
-                                        (x) => x.id !== e.id,
-                                      ),
-                                    })
-                                  }
-                                />
-                              </div>
-                              <EntryEditor
-                                entry={e}
-                                onChange={(v) =>
-                                  updateSection({
-                                    ...s,
-                                    entries: s.entries.map((x) =>
-                                      x.id === v.id ? v : x,
-                                    ),
-                                  })
-                                }
-                              />
-                            </div>
-                          ))}
-                          <button
-                            className="add-button"
-                            onClick={() =>
-                              updateSection({
-                                ...s,
-                                entries: [
-                                  ...s.entries,
-                                  {
-                                    id: uid(),
-                                    title: "",
-                                    role: "",
-                                    date: "",
-                                    stack: "",
-                                    description: "",
-                                    bullets: [],
-                                  },
-                                ],
-                              })
-                            }
-                          >
-                            ＋ 添加经历
-                          </button>
-                        </>
+                        <ExperienceItems
+                          entries={s.entries}
+                          onChange={(entries) =>
+                            updateSection({ ...s, entries })
+                          }
+                        />
                       )}
                     </div>
                   </details>

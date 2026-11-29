@@ -1,5 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync, mkdirSync } from "node:fs";
+import type { ResumeDocument } from "../src/model";
 const original = JSON.parse(readFileSync("src/data/resume.json", "utf8"));
 async function load(page: Page, value: unknown) {
   await page
@@ -28,7 +29,13 @@ test("匿名模板与三套主题 A4 预览", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await expect(page.locator(".paper h1")).toHaveText("你的姓名");
-  await expect(page.locator(".paper .resume-section")).toHaveCount(4);
+  const titles = ["竞赛经历", "实习经历", "项目经历", "专业技能"];
+  await expect(page.locator(".paper .resume-section h2")).toHaveText(titles);
+  await expect(
+    page
+      .locator(".editor-section > summary")
+      .filter({ hasText: /条内容|段经历/ }),
+  ).toHaveText(titles.map((title) => new RegExp(`^${title}`)));
   await expect(
     page.locator('.paper a[href="https://github.com/example"]'),
   ).toBeVisible();
@@ -75,13 +82,16 @@ test("修改自动保存、撤销重做、JSON 备份与导入校验", async ({ 
   await expect(page.locator(".paper h1")).toHaveText("你的姓名");
 });
 test("模块增删、隐藏与排序", async ({ page }) => {
-  await page.locator("summary").filter({ hasText: "专业技能" }).click();
+  await page.locator("summary").filter({ hasText: "竞赛经历" }).click();
   await page
-    .getByRole("button", { name: "下移专业技能模块", exact: true })
+    .getByRole("button", { name: "下移竞赛经历模块", exact: true })
     .click();
-  await expect(page.locator(".paper .resume-section h2").first()).toHaveText(
+  await expect(page.locator(".paper .resume-section h2")).toHaveText([
     "实习经历",
-  );
+    "竞赛经历",
+    "项目经历",
+    "专业技能",
+  ]);
   await page.getByRole("checkbox", { name: "显示模块", exact: true }).uncheck();
   await expect(page.locator(".paper .resume-section")).toHaveCount(3);
   await page.getByRole("button", { name: "＋ 文字列表", exact: true }).click();
@@ -92,32 +102,140 @@ test("模块增删、隐藏与排序", async ({ page }) => {
     .click();
   await expect(page.locator(".paper .resume-section")).toHaveCount(3);
 });
+test("鼠标拖拽模块跨位置排序，可撤销并保存到本地", async ({ page }) => {
+  const heading = (title: string) =>
+    page.locator(".editor-section > summary").filter({ hasText: title });
+  const handle = (title: string) => heading(title).getByTitle("拖拽调整顺序");
+  const preview = page.locator(".paper .resume-section h2");
+  const originalOrder = ["竞赛经历", "实习经历", "项目经历", "专业技能"];
+  const reordered = ["实习经历", "项目经历", "专业技能", "竞赛经历"];
+
+  await handle("竞赛经历").dragTo(heading("专业技能"));
+  await expect(preview).toHaveText(reordered);
+  await expect(page.locator("summary:has(.drag-handle)")).toHaveText(
+    reordered.map((title) => new RegExp(`^${title}`)),
+  );
+
+  const undo = page.getByRole("button", { name: "撤销", exact: true });
+  await undo.click();
+  await expect(preview).toHaveText(originalOrder);
+  await page.getByRole("button", { name: "重做", exact: true }).click();
+  await expect(preview).toHaveText(reordered);
+  await expect(page.getByRole("status")).toHaveText("已保存到本机");
+  await page.reload();
+  await expect(preview).toHaveText(reordered);
+
+  await handle("竞赛经历").dragTo(heading("个人信息"));
+  await expect(preview).toHaveText(reordered);
+  await expect(undo).toBeDisabled();
+  await expect(
+    page.locator("[data-dragging], [data-drop-position]"),
+  ).toHaveCount(0);
+
+  await handle("竞赛经历").dragTo(heading("实习经历"));
+  await expect(preview).toHaveText(originalOrder);
+});
+test("同一列表内可拖拽排序文字、经历和工作要点", async ({ page }) => {
+  const sample: ResumeDocument = structuredClone(original);
+  const skills = sample.sections.find((section) => section.id === "skills")!;
+  const internship = sample.sections.find(
+    (section) => section.id === "internship",
+  )!;
+  skills.items = ["技能甲", "技能乙", "技能丙"];
+  const first = {
+    ...internship.entries[0],
+    title: "经历甲",
+    role: "",
+    bullets: ["要点甲", "要点乙", "要点丙"],
+  };
+  const second = {
+    ...first,
+    id: "internship-example-two",
+    title: "经历乙",
+    bullets: ["另一条要点"],
+  };
+  internship.entries = [first, second];
+
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await load(page, sample);
+  const editor = (title: string) =>
+    page.locator(".editor-section").filter({
+      has: page.locator("summary").filter({ hasText: title }),
+    });
+  const drag = (source: Locator, target: Locator) =>
+    source.getByTitle("拖拽调整顺序").dragTo(target);
+  const skillEditor = editor("专业技能");
+  const entryEditor = editor("实习经历");
+  const skillPreview = page.locator(
+    '.paper [data-section-title="专业技能"] .resume-list p',
+  );
+  const entryPreview = page.locator(
+    '.paper [data-section-title="实习经历"] .resume-entry',
+  );
+
+  await editor("个人信息").locator("summary").click();
+  await skillEditor.locator("summary").click();
+  const skillItems = skillEditor.locator(".text-item");
+  await drag(skillItems.first(), skillItems.last());
+  await expect(skillPreview).toHaveText(["技能乙", "技能丙", "技能甲"]);
+  await expect(
+    skillEditor.getByRole("textbox", { name: "内容 1", exact: true }),
+  ).toHaveValue("技能乙");
+  await skillEditor.locator("summary").click();
+
+  await entryEditor.locator("summary").click();
+  const entryHeadings = entryEditor.locator(".entry-box-heading");
+  await drag(entryHeadings.last(), entryHeadings.first());
+  await expect(entryPreview.locator("h3")).toHaveText(["经历乙", "经历甲"]);
+
+  const boxes = entryEditor.locator(".entry-box");
+  const workItems = boxes.last().locator(".text-item");
+  await drag(workItems.first(), boxes.first().locator(".text-item"));
+  await expect(entryPreview.last().locator("li")).toHaveText(first.bullets);
+  await expect(entryPreview.first().locator("li")).toHaveText(second.bullets);
+
+  await drag(workItems.first(), workItems.last());
+  const reordered = ["要点乙", "要点丙", "要点甲"];
+  await expect(entryPreview.last().locator("li")).toHaveText(reordered);
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(entryPreview.last().locator("li")).toHaveText(first.bullets);
+  await page.getByRole("button", { name: "重做", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("已保存到本机");
+  await page.reload();
+  await expect(skillPreview).toHaveText(["技能乙", "技能丙", "技能甲"]);
+  await expect(entryPreview.locator("h3")).toHaveText(["经历乙", "经历甲"]);
+  await expect(entryPreview.last().locator("li")).toHaveText(reordered);
+});
 test("内容变化后调整间距，严重溢出保持 9pt 下限且不裁切", async ({ page }) => {
   const baseline = await metrics(page);
   const sparse = structuredClone(original);
-  sparse.sections = sparse.sections.slice(0, 1);
+  sparse.sections = sparse.sections.filter(
+    (section) => section.id === "skills",
+  );
   sparse.sections[0].items = sparse.sections[0].items.slice(0, 2);
   await load(page, sparse);
   await expect(page.locator(".fit-strip")).toContainText("保留自然留白");
   expect((await metrics(page)).height).toBeLessThan(baseline.height);
   const dense = structuredClone(original);
-  dense.sections[0].items.push(
-    ...Array(4).fill(
-      "熟悉业务接口与数据处理，使用类型校验与测试保证接口行为。",
-    ),
-  );
+  dense.sections
+    .find((section) => section.id === "skills")!
+    .items.push(
+      ...Array(4).fill(
+        "熟悉业务接口与数据处理，使用类型校验与测试保证接口行为。",
+      ),
+    );
   await load(page, dense);
   expect((await metrics(page)).line).toBeLessThanOrEqual(baseline.line);
   const huge = structuredClone(original);
-  huge.sections[0].items = Array(100).fill(
-    "熟悉业务接口与数据处理，使用类型校验与测试保证接口行为。",
-  );
+  huge.sections.find((section) => section.id === "skills")!.items = Array(
+    100,
+  ).fill("熟悉业务接口与数据处理，使用类型校验与测试保证接口行为。");
   await load(page, huge);
   await expect(page.locator(".fit-strip")).toContainText("超出一页");
   expect((await metrics(page)).font).toBeCloseTo(12, 1);
   await expect(page.getByRole("button", { name: /导出 PDF/ })).toBeDisabled();
   await expect(
-    page.locator(".paper .resume-list").first().locator("p"),
+    page.locator('.paper [data-section-title="专业技能"] .resume-list p'),
   ).toHaveCount(100);
   await expect(page.locator(".page-boundary")).toBeVisible();
 });

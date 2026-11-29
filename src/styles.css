@@ -247,17 +247,77 @@ output {
   border-bottom: 1px solid var(--border);
 }
 .editor-section summary {
+  position: relative;
   padding: 17px 20px;
   cursor: pointer;
   font-size: 14px;
   font-weight: 500;
 }
-.editor-section summary span {
+.editor-section summary:has(.drag-handle) {
+  padding-inline-end: 48px;
+}
+.section-count {
   float: right;
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
   margin-top: 2px;
+}
+.drag-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  align-self: center;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: grab;
+}
+.editor-section summary > .drag-handle {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 32px;
+}
+.drag-handle::before {
+  content: "";
+  width: 12px;
+  height: 18px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 /
+    6px 6px;
+}
+.drag-handle:hover,
+.editor-section[data-drop-position] > summary,
+.entry-box[data-drop-position] > .entry-box-heading,
+.text-item[data-drop-position] > .order-buttons {
+  background: #edf0ee;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.editor-section[data-dragging] > summary,
+.entry-box[data-dragging] > .entry-box-heading,
+.text-item[data-dragging] {
+  opacity: 0.55;
+}
+[data-drop-position] {
+  position: relative;
+}
+[data-drop-position]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+[data-drop-position="before"]::after {
+  top: 0;
+}
+[data-drop-position="after"]::after {
+  bottom: 0;
 }
 .section-fields {
   padding: 0 20px 20px;

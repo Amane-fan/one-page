@@ -71,8 +71,15 @@ export const uid = () => crypto.randomUUID();
 export const move = <T>(items: T[], index: number, delta: number): T[] => {
   const next = items.slice();
   const target = index + delta;
-  if (target >= 0 && target < next.length)
-    [next[index], next[target]] = [next[target], next[index]];
+  if (
+    index >= 0 &&
+    index < next.length &&
+    target >= 0 &&
+    target < next.length
+  ) {
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+  }
   return next;
 };
 export function githubUrl(value: string) {
